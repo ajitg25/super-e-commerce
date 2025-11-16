@@ -12,6 +12,7 @@ from webdriver_manager.chrome import ChromeDriverManager
 from bs4 import BeautifulSoup
 import time
 import re
+import json
 
 
 class ZeptoScraper:
@@ -33,13 +34,11 @@ class ZeptoScraper:
         """
         print(f"Searching Zepto for: {product_name}")
         
-        # Try real scraping first
+        # Use real scraping - extracts actual Zepto products from the page
         products = self._scrape_with_selenium(product_name)
         
-        # If scraping fails or returns empty, use mock data
         if not products:
-            print("Scraping failed, using mock data")
-            products = self._get_mock_data(product_name)
+            print("⚠️ Zepto scraping failed - no products found")
         
         return products
     
@@ -77,18 +76,31 @@ class ZeptoScraper:
             driver.get(url)
             
             # Wait for dynamic content to load
-            print("Waiting for page to load...")
-            time.sleep(8)  # Give it more time for JavaScript to render
+            print("Waiting for initial page load...")
+            time.sleep(5)
             
-            # Try to wait for product elements
+            # Try to wait for product elements to appear
             try:
-                # Wait for any common product container patterns
-                WebDriverWait(driver, 10).until(
-                    EC.presence_of_element_located((By.TAG_NAME, "body"))
+                # Wait for images to load (products have images)
+                WebDriverWait(driver, 15).until(
+                    EC.presence_of_element_located((By.TAG_NAME, "img"))
                 )
-                print("Page loaded successfully")
+                print("✓ Images loaded")
             except Exception as e:
                 print(f"Wait timeout: {e}")
+            
+            # Additional wait for search results to fully render
+            time.sleep(5)
+            
+            # Scroll down to trigger lazy loading
+            driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
+            time.sleep(3)
+            
+            # Scroll back to top
+            driver.execute_script("window.scrollTo(0, 0);")
+            time.sleep(2)
+            
+            print("✓ Page fully loaded, attempting to extract products...")
             
             # Get page source and parse
             page_source = driver.page_source
@@ -118,28 +130,23 @@ class ZeptoScraper:
         products = []
         
         try:
-            soup = BeautifulSoup(html, 'html.parser')
+            # Search directly in the HTML string for cardData
+            # BeautifulSoup's script.string might not work for all Next.js scripts
+            print("Looking for Next.js JSON data in raw HTML...")
             
-            # Zepto uses Next.js - look for JSON data in script tags
-            print("Looking for Next.js JSON data...")
-            script_tags = soup.find_all('script')
-            
-            for script in script_tags:
-                if script.string and ('cardData' in script.string or 'product' in script.string):
-                    try:
-                        # Extract JSON data from Next.js script tags
-                        products_from_json = self._extract_from_nextjs_json(script.string)
-                        if products_from_json:
-                            products.extend(products_from_json)
-                            print(f"✓ Found {len(products_from_json)} products from JSON data")
-                    except Exception as e:
-                        continue
+            if 'cardData' in html:
+                print("✓ Found cardData in HTML")
+                products_from_json = self._extract_from_nextjs_json(html)
+                if products_from_json:
+                    products.extend(products_from_json)
+                    print(f"✓ Extracted {len(products_from_json)} products from JSON")
             
             if products:
                 return products[:10]  # Return first 10 products
             
             # Fallback to HTML parsing if JSON extraction fails
             print("JSON extraction failed, trying HTML parsing...")
+            soup = BeautifulSoup(html, 'html.parser')
             products = self._parse_html_fallback(soup, query)
                             
         except Exception as e:
@@ -154,26 +161,70 @@ class ZeptoScraper:
         products = []
         
         try:
-            # Look for product data patterns in the JSON
-            # Zepto embeds data like: {"cardData":{"id":"...","name":"...","price":...}}
+            # Skip preSearchData - it contains default/recommended products
+            # Only extract from actual search results or product grids
             
-            # Find all JSON objects with cardData
-            card_data_pattern = r'"cardData":\s*(\{[^}]*?"name"[^}]*?"price"[^}]*?\})'
-            matches = re.finditer(card_data_pattern, script_content, re.DOTALL)
+            # Remove the preSearchData section to avoid extracting default products
+            if 'preSearchData' in script_content:
+                pre_start = script_content.find('preSearchData')
+                pre_end = script_content.find(']', pre_start + 1000)  # Find end of preSearchData
+                if pre_start > 0 and pre_end > pre_start:
+                    # Skip this section
+                    script_content = script_content[:pre_start] + script_content[pre_end+1:]
+                    print("  Skipped preSearchData section")
             
-            for match in matches:
+            # The JSON in Next.js is often escaped with backslashes
+            # Look for BOTH escaped and unescaped versions
+            
+            positions = []
+            
+            # Try both patterns: escaped \"cardData\": and regular "cardData":
+            for search_term in ['\\"cardData\\":', '"cardData":']:
+                start = 0
+                while True:
+                    pos = script_content.find(search_term, start)
+                    if pos == -1:
+                        break
+                    positions.append(pos + len(search_term))
+                    start = pos + 1
+            
+            print(f"  Found {len(positions)} cardData occurrences")
+            
+            if len(positions) == 0:
+                return products
+            
+            for idx, pos in enumerate(positions[:20]):  # Limit to first 20 products
                 try:
-                    # Extract the cardData object
-                    json_str = match.group(1)
-                    # Try to find a complete JSON object by balancing braces
-                    json_str = self._extract_balanced_json(script_content, match.start(1))
+                    # Extract balanced JSON starting from this position
+                    json_str = self._extract_balanced_json(script_content, pos)
                     
                     if json_str:
-                        data = json.loads(json_str)
+                        # The JSON might be escaped, try to unescape it
+                        try:
+                            # First try parsing as-is
+                            data = json.loads(json_str)
+                        except Exception as parse_err:
+                            # If that fails, try unescaping first
+                            try:
+                                unescaped = json_str.replace('\\"', '"').replace('\\\\', '\\')
+                                data = json.loads(unescaped)
+                            except Exception as unescape_err:
+                                if idx < 3:  # Only print errors for first 3
+                                    print(f"    JSON parse failed for item {idx}: {str(parse_err)[:50]}")
+                                    print(f"      Sample: {json_str[:100]}...")
+                                continue
+                        
                         product = self._parse_product_json(data)
                         if product:
                             products.append(product)
-                except:
+                            print(f"    ✓ Extracted product {len(products)}: {product['name'][:40]}")
+                    else:
+                        if idx < 3:
+                            print(f"    Failed to extract balanced JSON for item {idx}")
+                            
+                except Exception as e:
+                    if idx < 3:
+                        print(f"    Error on item {idx}: {str(e)[:50]}")
                     continue
                     
         except Exception as e:
@@ -372,91 +423,3 @@ class ZeptoScraper:
             print(f"Error extracting product: {str(e)}")
             return None
     
-    def _get_mock_data(self, query: str) -> List[Dict[str, Any]]:
-        """
-        Return mock data for testing
-        This simulates what real data would look like
-        """
-        return [
-            {
-                "name": f"{query.title()} - Fresh Pack (1kg)",
-                "price": 89.0,
-                "original_price": 120.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.search_url}?q={query}",
-                "platform": "Zepto",
-                "in_stock": True,
-                "discount": "26% OFF"
-            },
-            {
-                "name": f"Premium {query.title()} (500g)",
-                "price": 55.0,
-                "original_price": 70.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.search_url}?q={query}",
-                "platform": "Zepto",
-                "in_stock": True,
-                "discount": "21% OFF"
-            },
-            {
-                "name": f"Organic {query.title()} - Premium (750g)",
-                "price": 135.0,
-                "original_price": 150.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.search_url}?q={query}",
-                "platform": "Zepto",
-                "in_stock": True,
-                "discount": "10% OFF"
-            },
-            {
-                "name": f"Mother Dairy {query.title()} (1L)",
-                "price": 62.0,
-                "original_price": 68.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.search_url}?q={query}",
-                "platform": "Zepto",
-                "in_stock": True,
-                "discount": "9% OFF"
-            },
-            {
-                "name": f"Amul {query.title()} Full Cream (500ml)",
-                "price": 31.0,
-                "original_price": 35.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.search_url}?q={query}",
-                "platform": "Zepto",
-                "in_stock": True,
-                "discount": "11% OFF"
-            },
-            {
-                "name": f"Nestle {query.title()} Everyday (400g)",
-                "price": 185.0,
-                "original_price": 210.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.search_url}?q={query}",
-                "platform": "Zepto",
-                "in_stock": True,
-                "discount": "12% OFF"
-            },
-            {
-                "name": f"Aashirvaad {query.title()} (200ml)",
-                "price": 20.0,
-                "original_price": 25.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.search_url}?q={query}",
-                "platform": "Zepto",
-                "in_stock": True,
-                "discount": "20% OFF"
-            },
-            {
-                "name": f"Heritage {query.title()} Toned (1L)",
-                "price": 58.0,
-                "original_price": 65.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.search_url}?q={query}",
-                "platform": "Zepto",
-                "in_stock": True,
-                "discount": "11% OFF"
-            }
-        ]
-

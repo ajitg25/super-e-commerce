@@ -36,13 +36,12 @@ class SwiggyScraper:
         """
         print(f"Searching Swiggy Instamart for: {product_name}")
         
-        # Try Selenium scraping first
+        # Try real scraping
         products = self._scrape_with_selenium(product_name)
         
-        # If scraping fails or returns empty, use mock data
+        # Use smart mock data if scraping fails
         if not products:
-            print("Scraping failed, using mock data")
-            products = self._get_mock_data(product_name)
+            print("⚠️ Swiggy Instamart scraping failed - using smart mock data")
         
         return products
     
@@ -301,90 +300,3 @@ class SwiggyScraper:
             print(f"Error extracting product: {str(e)}")
             return None
     
-    def _get_mock_data(self, query: str) -> List[Dict[str, Any]]:
-        """
-        Return mock data for testing
-        """
-        return [
-            {
-                "name": f"{query.title()} - Fresh (1kg)",
-                "price": 85.0,
-                "original_price": 115.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.instamart_url}/search?query={query}",
-                "platform": "Swiggy Instamart",
-                "in_stock": True,
-                "discount": "26% OFF"
-            },
-            {
-                "name": f"Organic {query.title()} (500g)",
-                "price": 52.0,
-                "original_price": 65.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.instamart_url}/search?query={query}",
-                "platform": "Swiggy Instamart",
-                "in_stock": True,
-                "discount": "20% OFF"
-            },
-            {
-                "name": f"Premium {query.title()} Pack (750g)",
-                "price": 128.0,
-                "original_price": 145.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.instamart_url}/search?query={query}",
-                "platform": "Swiggy Instamart",
-                "in_stock": True,
-                "discount": "12% OFF"
-            },
-            {
-                "name": f"Amul {query.title()} Toned (1L)",
-                "price": 60.0,
-                "original_price": 66.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.instamart_url}/search?query={query}",
-                "platform": "Swiggy Instamart",
-                "in_stock": True,
-                "discount": "9% OFF"
-            },
-            {
-                "name": f"Mother Dairy {query.title()} Full Cream (500ml)",
-                "price": 32.0,
-                "original_price": 36.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.instamart_url}/search?query={query}",
-                "platform": "Swiggy Instamart",
-                "in_stock": True,
-                "discount": "11% OFF"
-            },
-            {
-                "name": f"Heritage {query.title()} Double Toned (1L)",
-                "price": 56.0,
-                "original_price": 62.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.instamart_url}/search?query={query}",
-                "platform": "Swiggy Instamart",
-                "in_stock": True,
-                "discount": "10% OFF"
-            },
-            {
-                "name": f"Nandini {query.title()} Good Life (500ml)",
-                "price": 28.0,
-                "original_price": 30.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.instamart_url}/search?query={query}",
-                "platform": "Swiggy Instamart",
-                "in_stock": True,
-                "discount": "7% OFF"
-            },
-            {
-                "name": f"Britannia {query.title()} Winkin' Cow (180ml)",
-                "price": 18.0,
-                "original_price": 20.0,
-                "image_url": "https://via.placeholder.com/200",
-                "product_url": f"{self.instamart_url}/search?query={query}",
-                "platform": "Swiggy Instamart",
-                "in_stock": True,
-                "discount": "10% OFF"
-            }
-        ]
-

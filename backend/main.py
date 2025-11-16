@@ -91,6 +91,10 @@ async def search_products(request: SearchRequest):
         # Combine results from all platforms
         all_products = zepto_products + swiggy_products
         
+        # If no products found from any platform, return helpful message
+        if not all_products:
+            print("⚠️ No products found from any platform")
+        
         return SearchResponse(
             query=request.product_name,
             products=all_products,
