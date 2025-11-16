@@ -1,0 +1,37 @@
+[tool.poetry]
+name = "multiecom-backend"
+version = "0.1.0"
+description = "Multi E-commerce Price Comparison API - Fetch real-time prices from quick commerce platforms"
+authors = ["Your Name <your.email@example.com>"]
+readme = "README.md"
+package-mode = false
+
+[tool.poetry.dependencies]
+python = "^3.9,<3.14"
+fastapi = "^0.109.0"
+uvicorn = {extras = ["standard"], version = "^0.27.0"}
+httpx = "^0.26.0"
+beautifulsoup4 = "^4.12.3"
+pydantic = "^2.5.3"
+python-multipart = "^0.0.6"
+lxml = "^5.1.0"
+selenium = "^4.16.0"
+webdriver-manager = "^4.0.1"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^7.4.3"
+pytest-asyncio = "^0.21.1"
+black = "^23.12.1"
+ruff = "^0.1.9"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.black]
+line-length = 100
+target-version = ['py39', 'py310', 'py311']
+
+[tool.ruff]
+line-length = 100
+
